@@ -22,6 +22,7 @@ NSString *kOrganizationExUpdated = @"kOrganizationExUpdated";
 NSString *kEmployeeUpdated = @"kEmployeeUpdated";
 NSString *kEmployeeExUpdated = @"kEmployeeExUpdated";
 NSString *kOrgRelationUpdated = @"kOrgRelationUpdated";
+NSString *kOrgRobotsUpdated = @"kOrgRobotsUpdated";
 
 static WFCUOrganizationCache *sharedSingleton = nil;
 
@@ -77,13 +78,29 @@ static WFCUOrganizationCache *sharedSingleton = nil;
             }
         }
     }];
+
+    NSArray *robotDicts = [[NSUserDefaults standardUserDefaults] objectForKey:@"WFC_organization_robots"];
+    if([robotDicts isKindOfClass:[NSArray class]]) {
+        NSMutableArray<WFCURobot *> *robots = [[NSMutableArray alloc] init];
+        [robotDicts enumerateObjectsUsingBlock:^(id  _Nonnull obj, NSUInteger idx, BOOL * _Nonnull stop) {
+            if([obj isKindOfClass:[NSDictionary class]]) {
+                WFCURobot *robot = [WFCURobot fromDict:obj];
+                if(robot.robotId.length) {
+                    [robots addObject:robot];
+                }
+            }
+        }];
+        self.orgRobots = robots;
+    }
 }
 
 - (void)clearCaches {
     [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"WFC_bottomOrganizationIds"];
     [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"WFC_rootOrganizationIds"];
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"WFC_organization_robots"];
     self.bottomOrganizationIds = nil;
     self.rootOrganizationIds = nil;
+    self.orgRobots = nil;
 }
 
 - (void)loadMyOrganizationInfos {
@@ -122,10 +139,71 @@ static WFCUOrganizationCache *sharedSingleton = nil;
         self.rootOrganizationIds = orgIds;
         [[NSUserDefaults standardUserDefaults] setObject:self.rootOrganizationIds forKey:@"WFC_rootOrganizationIds"];
 
+        // 根目录请求成功后，按公司加载组织架构机器人（每次启动/登录后请求一次）
+        [self loadCompanyRobots:organizations];
+
         [[NSNotificationCenter defaultCenter] postNotificationName:kRootOrganizationUpdated object:nil];
     } error:^(int error_code) {
 
     }];
+}
+
+- (void)loadCompanyRobots:(NSArray<WFCUOrganization *> *)companies {
+    if(!companies.count) {
+        return;
+    }
+    id<WFCUOrgServiceProvider> provider = [WFCUConfigManager globalManager].orgServiceProvider;
+    if(!provider || ![provider respondsToSelector:@selector(getCompanyRobots:success:error:)]) {
+        return;
+    }
+    dispatch_group_t group = dispatch_group_create();
+    NSMutableDictionary<NSNumber *, NSArray<WFCURobot *> *> *robotMap = [[NSMutableDictionary alloc] init];
+    __block NSInteger successCount = 0;
+    for(WFCUOrganization *company in companies) {
+        NSInteger companyId = company.organizationId;
+        if(companyId <= 0) {
+            continue;
+        }
+        dispatch_group_enter(group);
+        [provider getCompanyRobots:companyId success:^(NSArray<WFCURobot *> * _Nonnull robots) {
+            @synchronized (robotMap) {
+                robotMap[@(companyId)] = robots ?: @[];
+            }
+            successCount++;
+            dispatch_group_leave(group);
+        } error:^(int error_code) {
+            dispatch_group_leave(group);
+        }];
+    }
+
+    dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+        // 全部请求失败时保留本地缓存，避免网络抖动把机器人分组清空
+        if(successCount == 0) {
+            return;
+        }
+        NSMutableArray<WFCURobot *> *merged = [[NSMutableArray alloc] init];
+        NSMutableSet<NSString *> *robotIds = [[NSMutableSet alloc] init];
+        // 按公司根节点顺序合并；同一机器人在多公司重复时只展示一次
+        for(WFCUOrganization *company in companies) {
+            NSArray<WFCURobot *> *robots = robotMap[@(company.organizationId)];
+            for(WFCURobot *robot in robots) {
+                if(robot.robotId.length && ![robotIds containsObject:robot.robotId]) {
+                    [robotIds addObject:robot.robotId];
+                    [merged addObject:robot];
+                }
+            }
+        }
+        self.orgRobots = merged;
+
+        NSMutableArray *robotDicts = [[NSMutableArray alloc] init];
+        for(WFCURobot *robot in merged) {
+            [robotDicts addObject:[robot toDict]];
+        }
+        [[NSUserDefaults standardUserDefaults] setObject:robotDicts forKey:@"WFC_organization_robots"];
+        [[NSUserDefaults standardUserDefaults] synchronize];
+
+        [[NSNotificationCenter defaultCenter] postNotificationName:kOrgRobotsUpdated object:nil];
+    });
 }
 
 - (void)getRelationship:(NSString *)employeeId

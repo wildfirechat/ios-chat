@@ -29,4 +29,20 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSDictionary *)toDict;
 @end
 
+/**
+ * 组织架构机器人（按公司维护，客户端只读）。
+ * 列表由组织通讯录服务下发，顺序即服务端维护的顺序。
+ */
+@interface WFCURobot : NSObject
+@property(nonatomic, assign)NSInteger companyId;
+@property(nonatomic, strong)NSString *robotId;
+@property(nonatomic, strong)NSString *robotName;
+@property(nonatomic, strong)NSString *portraitUrl;
+@property(nonatomic, assign)NSInteger sort;
+@property(nonatomic, assign)long long createdAt;
+
++ (WFCURobot *)fromDict:(NSDictionary *)dict;
+- (NSDictionary *)toDict;
+@end
+
 NS_ASSUME_NONNULL_END

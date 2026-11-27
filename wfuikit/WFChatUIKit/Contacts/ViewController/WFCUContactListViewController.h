@@ -7,6 +7,18 @@
 //
 
 #import <UIKit/UIKit.h>
+/** 组织架构机器人列表页：可从联系人、选人、发起聊天等入口进入 */
+@interface WFCURobotListViewController : UIViewController
+@property (nonatomic, assign)BOOL selectContact;
+@property (nonatomic, assign)BOOL multiSelect;
+@property (nonatomic, assign)int maxSelectCount;
+@property (nonatomic, strong)NSArray *disableUsers;
+@property (nonatomic, assign)BOOL disableUsersSelected;
+@property (nonatomic, strong)void (^selectResult)(NSArray<NSString *> *contacts);
+/** 多选时初始已选中的机器人ID（进入列表时展示勾选状态） */
+@property (nonatomic, strong)NSArray<NSString *> *initialSelectedUserIds;
+@end
+
 @interface WFCUContactListViewController : UIViewController
 @property (nonatomic, assign)BOOL selectContact;
 @property (nonatomic, assign)BOOL multiSelect;

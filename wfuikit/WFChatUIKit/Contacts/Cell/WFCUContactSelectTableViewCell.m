@@ -99,17 +99,27 @@
 }
 
 - (void)setFriendUid:(NSString *)friendUid {
-    _friendUid = friendUid;
-    self.nameLabel.textColor = [WFCUConfigManager globalManager].textColor;
     WFCCUserInfo *friendInfo = [[WFCCIMService sharedWFCIMService] getUserInfo:friendUid refresh:NO];
-    [self.portraitView sd_setImageWithURL:[NSURL URLWithString:[friendInfo.portrait stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding]] placeholderImage: [WFCUImage imageNamed:@"PersonalChat"]];
-    if (friendInfo.friendAlias.length) {
-        self.nameLabel.text = friendInfo.friendAlias;
-    } else {
-        self.nameLabel.text = friendInfo.displayName;
+    if(!friendInfo) {
+        friendInfo = [[WFCCUserInfo alloc] init];
+        friendInfo.userId = friendUid;
     }
-    if([WFCCUtilities isExternalTarget:friendUid]) {
-        NSString *domainId = [WFCCUtilities getExternalDomain:friendUid];
+    [self setUserInfo:friendInfo];
+}
+
+- (void)setUserInfo:(WFCCUserInfo *)userInfo {
+    _friendUid = userInfo.userId;
+    self.nameLabel.textColor = [WFCUConfigManager globalManager].textColor;
+    [self.portraitView sd_setImageWithURL:[NSURL URLWithString:[userInfo.portrait stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding]] placeholderImage: [WFCUImage imageNamed:@"PersonalChat"]];
+    if (userInfo.friendAlias.length) {
+        self.nameLabel.text = userInfo.friendAlias;
+    } else if (userInfo.displayName.length) {
+        self.nameLabel.text = userInfo.displayName;
+    } else {
+        self.nameLabel.text = userInfo.userId;
+    }
+    if([WFCCUtilities isExternalTarget:userInfo.userId]) {
+        NSString *domainId = [WFCCUtilities getExternalDomain:userInfo.userId];
         self.nameLabel.attributedText = [WFCCUtilities getExternal:domainId withName:self.nameLabel.text withColor:[WFCUConfigManager globalManager].externalNameColor withSize:12];
     }
 }

@@ -42,24 +42,32 @@
     if (selectedStatus == Disable_Checked) {
         self.checkImageView.image = [WFCUImage imageNamed:@"multi_has_selected"];
     }
-    
+
     if (selectedStatus == Checked) {
         self.checkImageView.image = [WFCUImage imageNamed:@"multi_selected"];
     }
-    
+
     if (selectedStatus == Unchecked) {
         self.checkImageView.image = [WFCUImage imageNamed:@"multi_unselected"];
     }
-    
+
     if(selectedStatus == Disable_Unchecked) {
         self.checkImageView.image = [WFCUImage imageNamed:@"multi_unselected"];
+    }
+
+    if(selectedStatus == Partially_Checked) {
+        self.checkImageView.image = [WFCUImage imageNamed:@"multi_partial_selected"];
     }
 }
 
 - (void)setSelectedObject:(WFCUSelectModel *)selectedUserInfo {
     _selectedObject = selectedUserInfo;
     [self setCheckImage:selectedUserInfo.selectedStatus];
-    if(selectedUserInfo.userInfo) {
+    if(selectedUserInfo.robotEntry) {
+        self.portraitView.image = [WFCUImage imageNamed:@"contact_robot_icon"];
+        self.nameLabel.text = WFCString(@"Robot");
+        self.nextLevel.hidden = NO;
+    } else if(selectedUserInfo.userInfo) {
         [self.portraitView sd_setImageWithURL:[NSURL URLWithString:[selectedUserInfo.userInfo.portrait stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding]] placeholderImage: [WFCUImage imageNamed:@"PersonalChat"]];
         if (selectedUserInfo.userInfo.friendAlias.length) {
             self.nameLabel.text = selectedUserInfo.userInfo.friendAlias;

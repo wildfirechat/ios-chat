@@ -15,6 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class WFCUOrgRelationship;
 @class WFCUOrganizationEx;
 @class WFCUEmployeeEx;
+@class WFCURobot;
 
 @protocol WFCUOrgServiceProvider <NSObject>
 - (void)getRelationship:(NSString *)employeeId
@@ -23,6 +24,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)getRootOrganization:(void(^)(NSArray<WFCUOrganization *> *))successBlock
                   error:(void(^)(int error_code))errorBlock;
+
+/** 获取某公司的组织架构机器人列表（按服务端维护的顺序） */
+- (void)getCompanyRobots:(NSInteger)companyId
+                  success:(void(^)(NSArray<WFCURobot *> *robots))successBlock
+                    error:(void(^)(int error_code))errorBlock;
 
 - (void)getOrganizationEx:(NSInteger)organizationId
                     success:(void(^)(WFCUOrganizationEx *path))successBlock

@@ -13,7 +13,8 @@ typedef NS_ENUM(NSUInteger, SelectedStatusType) {
     Disable_Checked,
     Unchecked,
     Checked,
-    Disable_Unchecked
+    Disable_Unchecked,
+    Partially_Checked
 };
 @class WFCUOrganization;
 @class WFCUEmployee;
@@ -22,6 +23,8 @@ typedef NS_ENUM(NSUInteger, SelectedStatusType) {
 @property(nonatomic, strong)WFCUOrganization *organization;
 @property(nonatomic, strong)WFCUEmployee *employee;
 @property (nonatomic, assign)SelectedStatusType selectedStatus;
+/** 该行是「机器人」入口，不是组织/员工 */
+@property (nonatomic, assign)BOOL robotEntry;
 @property(nonatomic, strong)NSMutableArray<NSNumber *> *paths;
 @end
 

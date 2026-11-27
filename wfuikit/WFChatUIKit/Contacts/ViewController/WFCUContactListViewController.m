@@ -128,6 +128,7 @@ static NSString *aiRobot = @"AI";
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onRootOrganizationUpdated:) name:kRootOrganizationUpdated object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onMyOrganizationUpdated:) name:kMyOrganizationUpdated object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onOrganizationUpdated:) name:kOrganizationUpdated object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onOrgRobotsUpdated:) name:kOrgRobotsUpdated object:nil];
     
     _searchList = [NSMutableArray array];
     
@@ -330,6 +331,11 @@ static NSString *aiRobot = @"AI";
     [self.tableView reloadData];
 }
 
+- (void)onOrgRobotsUpdated:(NSNotification *)notification {
+    // 机器人入口/列表数据更新
+    [self.tableView reloadData];
+}
+
 - (void)sortAndRefreshWithList:(NSArray *)friendList {
     self.sorting = YES;
     dispatch_async(dispatch_get_global_queue(0, 0), ^{
@@ -431,14 +437,96 @@ static NSString *aiRobot = @"AI";
     });
 }
 
+#pragma mark - 组织架构机器人入口
+
+- (BOOL)hasOrganizationRobots {
+    return [WFCUOrganizationCache sharedCache].orgRobots.count > 0;
+}
+
+// 选人界面顶部前导区的行数：创建频道/@所有人 + 机器人入口
+- (NSInteger)selectLeadingRowCountForTableView:(UITableView *)tableView {
+    if (!self.selectContact || [self isSearchTableView:tableView]) {
+        return 0;
+    }
+    NSInteger count = 0;
+    if (self.showCreateChannel || self.showMentionAll) {
+        count += 1;
+    }
+    if ([self hasOrganizationRobots]) {
+        count += 1;
+    }
+    return count;
+}
+
+- (void)openRobotList {
+    WFCURobotListViewController *vc = [[WFCURobotListViewController alloc] init];
+    vc.selectContact = self.selectContact;
+    vc.multiSelect = self.multiSelect;
+    vc.maxSelectCount = self.maxSelectCount;
+    vc.disableUsers = self.disableUsers;
+    vc.disableUsersSelected = self.disableUsersSelected;
+    if (self.selectContact) {
+        if (self.multiSelect) {
+            NSMutableSet<NSString *> *robotIds = [[NSMutableSet alloc] init];
+            for (WFCURobot *robot in [WFCUOrganizationCache sharedCache].orgRobots) {
+                if (robot.robotId.length) {
+                    [robotIds addObject:robot.robotId];
+                }
+            }
+            NSMutableArray<NSString *> *initialSelected = [[NSMutableArray alloc] init];
+            for (NSString *userId in self.selectedContacts) {
+                if ([robotIds containsObject:userId]) {
+                    [initialSelected addObject:userId];
+                }
+            }
+            vc.initialSelectedUserIds = initialSelected;
+        }
+        __weak typeof(self) ws = self;
+        vc.selectResult = ^(NSArray<NSString *> *contacts) {
+            if (ws.multiSelect) {
+                // 机器人列表返回的是机器人最终选中集合：替换原选中联系人中的机器人部分，回到选人页继续选
+                NSMutableSet<NSString *> *robotIds = [[NSMutableSet alloc] init];
+                for (WFCURobot *robot in [WFCUOrganizationCache sharedCache].orgRobots) {
+                    if (robot.robotId.length) {
+                        [robotIds addObject:robot.robotId];
+                    }
+                }
+                NSMutableArray<NSString *> *updated = [[NSMutableArray alloc] init];
+                for (NSString *userId in ws.selectedContacts) {
+                    if (![robotIds containsObject:userId]) {
+                        [updated addObject:userId];
+                    }
+                }
+                for (NSString *userId in contacts) {
+                    if (![updated containsObject:userId]) {
+                        [updated addObject:userId];
+                    }
+                }
+                ws.selectedContacts = updated;
+                [ws.tableView reloadData];
+                [ws updateRightBarBtn];
+            } else {
+                if (ws.selectResult) {
+                    ws.selectResult(contacts);
+                }
+                [ws.navigationController popToViewController:ws animated:NO];
+                [ws left:nil];
+            }
+        };
+    }
+    vc.hidesBottomBarWhenPushed = YES;
+    [self.navigationController pushViewController:vc animated:YES];
+}
+
 #pragma mark - UITableViewDataSource
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     NSArray *dataSource;
 
     if ([self isSearchTableView:tableView] || self.selectContact) {
-        if ((self.showCreateChannel || self.showMentionAll) && ![self isSearchTableView:tableView]) {
+        NSInteger leadingRows = [self selectLeadingRowCountForTableView:tableView];
+        if (leadingRows > 0) {
             if (section == 0) {
-                return 1;
+                return leadingRows;
             }
             dataSource = [self sectionDicForTableView:tableView][[self keysForTableView:tableView][section-1]];
         } else {
@@ -447,7 +535,7 @@ static NSString *aiRobot = @"AI";
         return dataSource.count;
     } else {
         if (section == 0) {
-            return 3 + [WFCUOrganizationCache sharedCache].rootOrganizationIds.count + [WFCUOrganizationCache sharedCache].bottomOrganizationIds.count + (self.meshEnabled?1:0);
+            return 3 + [WFCUOrganizationCache sharedCache].rootOrganizationIds.count + [WFCUOrganizationCache sharedCache].bottomOrganizationIds.count + (self.meshEnabled?1:0) + ([self hasOrganizationRobots] ? 1 : 0);
         } else {
             dataSource = [self sectionDicForTableView:tableView][[self keysForTableView:tableView][section - 1]];
             return dataSource.count;
@@ -518,8 +606,19 @@ static NSString *aiRobot = @"AI";
     
     NSArray *dataSource;
     if ([self isSearchTableView:tableView] || self.selectContact) {
-        if ((self.showCreateChannel || self.showMentionAll) && ![self isSearchTableView:tableView]) {
+        NSInteger leadingRows = [self selectLeadingRowCountForTableView:tableView];
+        if (leadingRows > 0) {
             if (indexPath.section == 0) {
+                BOOL hasCreateOrMention = self.showCreateChannel || self.showMentionAll;
+                NSInteger robotRow = hasCreateOrMention ? 1 : 0;
+                if (indexPath.row == robotRow) {
+                    WFCUContactTableViewCell *contactCell = [self dequeueOrAllocContactCell:tableView];
+                    contactCell.nameLabel.text = WFCString(@"Robot");
+                    contactCell.portraitView.image = [WFCUImage imageNamed:@"contact_robot_icon"];
+                    contactCell.nameLabel.textColor = [WFCUConfigManager globalManager].textColor;
+                    contactCell.onlineView.hidden = YES;
+                    return contactCell;
+                }
                 cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"new_channel"];
                 if (self.showCreateChannel) {
                     cell.textLabel.text = WFCString(@"CreateChannel");
@@ -581,12 +680,18 @@ static NSString *aiRobot = @"AI";
                     contactCell.nameLabel.textColor = [WFCUConfigManager globalManager].textColor;
                     contactCell.onlineView.hidden = YES;
                     return contactCell;
-                } else {
+                } else if (index - (int)[WFCUOrganizationCache sharedCache].rootOrganizationIds.count < (int)[WFCUOrganizationCache sharedCache].bottomOrganizationIds.count) {
                     index -= [WFCUOrganizationCache sharedCache].rootOrganizationIds.count;
                     int orgId = [[WFCUOrganizationCache sharedCache].bottomOrganizationIds[index] intValue];
                     WFCUOrganization *organization = [[WFCUOrganizationCache sharedCache] getOrganization:orgId refresh:NO];
                     contactCell.nameLabel.text = organization.name;
                     contactCell.portraitView.image = [WFCUImage imageNamed:@"contact_expended_icon"];
+                    contactCell.nameLabel.textColor = [WFCUConfigManager globalManager].textColor;
+                    contactCell.onlineView.hidden = YES;
+                    return contactCell;
+                } else {
+                    contactCell.nameLabel.text = WFCString(@"Robot");
+                    contactCell.portraitView.image = [WFCUImage imageNamed:@"contact_robot_icon_colored"];
                     contactCell.nameLabel.textColor = [WFCUConfigManager globalManager].textColor;
                     contactCell.onlineView.hidden = YES;
                     return contactCell;
@@ -665,7 +770,7 @@ static NSString *aiRobot = @"AI";
 -(NSArray<NSString *> *)sectionIndexTitlesForTableView:(UITableView *)tableView {
     if (@available(iOS 11.0, *)) {
         if (self.selectContact) {
-            if ((self.showCreateChannel || self.showMentionAll) && ![self isSearchTableView:tableView]) {
+            if ([self selectLeadingRowCountForTableView:tableView] > 0) {
                 NSMutableArray *indexs = [[self keysForTableView:tableView] mutableCopy];
                 [indexs insertObject:@"" atIndex:0];
                 return indexs;
@@ -685,7 +790,7 @@ static NSString *aiRobot = @"AI";
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
     if (self.selectContact) {
-        if ((self.showCreateChannel || self.showMentionAll) && ![self isSearchTableView:tableView]) {
+        if ([self selectLeadingRowCountForTableView:tableView] > 0) {
             return [self keysForTableView:tableView].count + 1;
         }
         return [self keysForTableView:tableView].count;
@@ -698,7 +803,7 @@ static NSString *aiRobot = @"AI";
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
     if (self.selectContact || [self isSearchTableView:tableView]) {
-        if ((self.showCreateChannel || self.showMentionAll) && ![self isSearchTableView:tableView]) {
+        if ([self selectLeadingRowCountForTableView:tableView] > 0) {
             if (section == 0) {
                 return 0;
             }
@@ -713,7 +818,7 @@ static NSString *aiRobot = @"AI";
 - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
     NSString *title;
     if (self.selectContact || [self isSearchTableView:tableView]) {
-        if ((self.showCreateChannel || self.showMentionAll) && ![self isSearchTableView:tableView]) {
+        if ([self selectLeadingRowCountForTableView:tableView] > 0) {
             if (section == 0) {
                 return nil;
             }
@@ -781,9 +886,14 @@ static NSString *aiRobot = @"AI";
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     NSArray *dataSource;
     if ([self isSearchTableView:tableView] || self.selectContact) {
-        if ((self.showCreateChannel || self.showMentionAll) && ![self isSearchTableView:tableView]) {
+        NSInteger leadingRows = [self selectLeadingRowCountForTableView:tableView];
+        if (leadingRows > 0) {
             if (indexPath.section == 0) {
-                if (self.showCreateChannel) {
+                BOOL hasCreateOrMention = self.showCreateChannel || self.showMentionAll;
+                NSInteger robotRow = hasCreateOrMention ? 1 : 0;
+                if (indexPath.row == robotRow) {
+                    [self openRobotList];
+                } else if (self.showCreateChannel) {
                     [self left:^{
                         if (self.createChannel) {
                             self.createChannel();
@@ -796,7 +906,6 @@ static NSString *aiRobot = @"AI";
                         }
                     }];
                 }
-                
                 return;
             }
             dataSource = [self sectionDicForTableView:tableView][[self keysForTableView:tableView][indexPath.section-1]];
@@ -831,7 +940,7 @@ static NSString *aiRobot = @"AI";
                     orgVC.hidesBottomBarWhenPushed = YES;
                     orgVC.isPushed = YES;
                     [self.navigationController pushViewController:orgVC animated:YES];
-                } else {
+                } else if (index - (int)[WFCUOrganizationCache sharedCache].rootOrganizationIds.count < (int)[WFCUOrganizationCache sharedCache].bottomOrganizationIds.count) {
                     index -= [WFCUOrganizationCache sharedCache].rootOrganizationIds.count;
                     int orgId = [[WFCUOrganizationCache sharedCache].bottomOrganizationIds[index] intValue];
                     NSArray<WFCUOrgRelationship *> *rs = [[WFCUOrganizationCache sharedCache] getRelationship:[WFCCNetworkService sharedInstance].userId refresh:NO];
@@ -856,6 +965,8 @@ static NSString *aiRobot = @"AI";
                     orgVC.hidesBottomBarWhenPushed = YES;
                     orgVC.isPushed = YES;
                     [self.navigationController pushViewController:orgVC animated:YES];
+                } else {
+                    [self openRobotList];
                 }
             }
             return;
@@ -1207,6 +1318,183 @@ static NSString *aiRobot = @"AI";
     NSString *match = @"(^[\u4e00-\u9fa5]+$)";
     NSPredicate *predicate = [NSPredicate predicateWithFormat:@"SELF matches %@", match];
     return [predicate evaluateWithObject:text];
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+@end
+
+#pragma mark - 组织架构机器人列表页
+
+@interface WFCURobotListViewController () <UITableViewDataSource, UITableViewDelegate>
+@property(nonatomic, strong)UITableView *tableView;
+@property(nonatomic, strong)NSMutableArray<NSString *> *selectedContacts;
+@end
+
+@implementation WFCURobotListViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = WFCString(@"Robot");
+    self.view.backgroundColor = [WFCUConfigManager globalManager].backgroudColor;
+
+    self.tableView = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStylePlain];
+    self.tableView.dataSource = self;
+    self.tableView.delegate = self;
+    self.tableView.backgroundColor = [WFCUConfigManager globalManager].backgroudColor;
+    self.tableView.tableFooterView = [[UIView alloc] initWithFrame:CGRectZero];
+    self.tableView.autoresizingMask = UIViewAutoresizingFlexibleHeight | UIViewAutoresizingFlexibleWidth;
+    [self.view addSubview:self.tableView];
+
+    if (self.selectContact) {
+        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:WFCString(@"Cancel") style:UIBarButtonItemStyleDone target:self action:@selector(onCancelBtn:)];
+        if (self.multiSelect) {
+            self.selectedContacts = [[NSMutableArray alloc] init];
+            NSMutableSet<NSString *> *robotIds = [[NSMutableSet alloc] init];
+            for (WFCURobot *robot in [WFCUOrganizationCache sharedCache].orgRobots) {
+                if (robot.robotId.length) {
+                    [robotIds addObject:robot.robotId];
+                }
+            }
+            for (NSString *userId in self.initialSelectedUserIds) {
+                if ([robotIds containsObject:userId] && ![self.selectedContacts containsObject:userId]) {
+                    [self.selectedContacts addObject:userId];
+                }
+            }
+            [self updateRightBarBtn];
+        }
+    }
+
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onRobotsUpdated:) name:kOrgRobotsUpdated object:nil];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self.tableView reloadData];
+}
+
+- (NSArray<WFCURobot *> *)robots {
+    return [WFCUOrganizationCache sharedCache].orgRobots ?: @[];
+}
+
+- (WFCCUserInfo *)userInfoForRobot:(WFCURobot *)robot {
+    WFCCUserInfo *userInfo = [[WFCCUserInfo alloc] init];
+    userInfo.userId = robot.robotId;
+    userInfo.name = robot.robotName;
+    userInfo.displayName = robot.robotName;
+    userInfo.portrait = robot.portraitUrl;
+    userInfo.type = 1;
+    return userInfo;
+}
+
+- (void)onRobotsUpdated:(NSNotification *)notification {
+    [self.tableView reloadData];
+}
+
+- (void)onCancelBtn:(id)sender {
+    [self.navigationController popViewControllerAnimated:YES];
+}
+
+- (void)updateRightBarBtn {
+    // 进入列表时可能已有初始选中；允许全部取消后点确定清空机器人选择
+    BOOL hasInitialSelection = self.initialSelectedUserIds.count > 0;
+    if (self.selectedContacts.count == 0 && !hasInitialSelection) {
+        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:WFCString(@"Ok") style:UIBarButtonItemStyleDone target:self action:@selector(onRightBarBtn:)];
+        self.navigationItem.rightBarButtonItem.enabled = NO;
+    } else if (self.maxSelectCount > 1) {
+        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:[NSString stringWithFormat:@"%@(%d/%d)", WFCString(@"Ok"), (int)self.selectedContacts.count, self.maxSelectCount] style:UIBarButtonItemStyleDone target:self action:@selector(onRightBarBtn:)];
+    } else {
+        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:[NSString stringWithFormat:@"%@(%d)", WFCString(@"Ok"), (int)self.selectedContacts.count] style:UIBarButtonItemStyleDone target:self action:@selector(onRightBarBtn:)];
+    }
+}
+
+- (void)onRightBarBtn:(id)sender {
+    [self finishSelection:[self.selectedContacts copy]];
+}
+
+- (void)finishSelection:(NSArray<NSString *> *)contacts {
+    [self.navigationController popViewControllerAnimated:NO];
+    if (self.selectResult) {
+        self.selectResult(contacts);
+    }
+}
+
+#pragma mark - UITableViewDataSource
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return [self robots].count;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    return 52;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    WFCURobot *robot = [self robots][indexPath.row];
+    WFCCUserInfo *userInfo = [self userInfoForRobot:robot];
+    if (self.selectContact) {
+        if (self.multiSelect) {
+            static NSString *reuse = @"robotSelectCell";
+            WFCUContactSelectTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:reuse];
+            if (!cell) {
+                cell = [[WFCUContactSelectTableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:reuse];
+                cell.selectionStyle = UITableViewCellSelectionStyleNone;
+                cell.separatorInset = UIEdgeInsetsMake(0, 102, 0, 0);
+            }
+            [cell setUserInfo:userInfo];
+            cell.multiSelect = self.multiSelect;
+            cell.checked = [self.selectedContacts containsObject:robot.robotId];
+            if ([self.disableUsers containsObject:robot.robotId]) {
+                cell.disabled = YES;
+                cell.checked = self.disableUsersSelected;
+            } else {
+                cell.disabled = NO;
+            }
+            return cell;
+        }
+    }
+    static NSString *reuse = @"robotCell";
+    WFCUContactTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:reuse];
+    if (!cell) {
+        cell = [[WFCUContactTableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:reuse];
+        cell.separatorInset = UIEdgeInsetsMake(0, 68, 0, 0);
+    }
+    [cell setUserInfo:userInfo];
+    return cell;
+}
+
+#pragma mark - UITableViewDelegate
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    WFCURobot *robot = [self robots][indexPath.row];
+    if (!self.selectContact) {
+        WFCUProfileTableViewController *vc = [[WFCUProfileTableViewController alloc] init];
+        vc.userId = robot.robotId;
+        vc.hidesBottomBarWhenPushed = YES;
+        [self.navigationController pushViewController:vc animated:YES];
+        return;
+    }
+    if ([self.disableUsers containsObject:robot.robotId]) {
+        return;
+    }
+    if (self.multiSelect) {
+        if ([self.selectedContacts containsObject:robot.robotId]) {
+            [self.selectedContacts removeObject:robot.robotId];
+        } else {
+            if (self.maxSelectCount > 0 && self.selectedContacts.count >= self.maxSelectCount) {
+                [self.view makeToast:WFCString(@"MaxCount")];
+                return;
+            }
+            [self.selectedContacts addObject:robot.robotId];
+        }
+        [tableView reloadData];
+        [self updateRightBarBtn];
+    } else {
+        [self finishSelection:@[robot.robotId]];
+    }
 }
 
 - (void)dealloc {

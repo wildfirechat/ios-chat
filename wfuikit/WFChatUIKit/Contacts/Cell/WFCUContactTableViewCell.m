@@ -61,6 +61,14 @@
     [self updateUserInfo:userInfo];
 }
 
+- (void)setUserInfo:(WFCCUserInfo *)userInfo {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    _userId = userInfo.userId;
+    _groupId = nil;
+    self.nameLabel.textColor = [WFCUConfigManager globalManager].textColor;
+    [self updateUserInfo:userInfo];
+}
+
 - (void)updateOnlineState {
     [self updateUserInfo:_userInfo];
 }

@@ -21,6 +21,7 @@
 #import "WFCUOrganization.h"
 #import "WFCUOrgRelationship.h"
 #import "WFCUOrganizationEx.h"
+#import "WFCUContactListViewController.h"
 #import "WFCUConfigManager.h"
 #import "WFCUEmployeeEx.h"
 #import "MBProgressHUD.h"
@@ -53,6 +54,7 @@ UISearchBarDelegate, WFCUSelectedUserTableViewCellDelegate>
 
 #define WF_ORG_KEYS @"组织"
 #define WF_EMP_KEYS @"员工"
+#define WF_ROBOT_KEYS @"机器人"
 
 @implementation WFCUSeletedUserViewController
 
@@ -105,6 +107,10 @@ UISearchBarDelegate, WFCUSelectedUserTableViewCellDelegate>
 
 #pragma mark - WFCUSelectedUserTableViewCellDelegate
 - (void)didTapNextLevel:(WFCUSelectModel *)model {
+    if(model.robotEntry) {
+        [self openRobotList];
+        return;
+    }
     if(!self.organizationIds.count) {
         self.organizationIds = [[NSMutableArray alloc] init];
     }
@@ -228,12 +234,20 @@ UISearchBarDelegate, WFCUSelectedUserTableViewCellDelegate>
     if (self.type == Vertical) {
         WFCUSelectModel *user = nil;
         user = self.dataSource[indexPath.row];
+        if (user.robotEntry) {
+            [self openRobotList];
+            return;
+        }
         [self toggelSeletedUser:user];
     } else {
         NSString *key = self.sectionKeys[indexPath.section];
         NSArray *users = self.sectionDictionary[key];
         WFCUSelectModel *user = nil;
         user = users[indexPath.row];
+        if (user.robotEntry) {
+            [self openRobotList];
+            return;
+        }
         [self toggelSeletedUser:user];
     }
 }
@@ -523,13 +537,133 @@ UISearchBarDelegate, WFCUSelectedUserTableViewCellDelegate>
     }
 }
 
+- (WFCURobot *)robotFromCache:(NSString *)robotId {
+    for (WFCURobot *robot in [WFCUOrganizationCache sharedCache].orgRobots) {
+        if ([robot.robotId isEqualToString:robotId]) {
+            return robot;
+        }
+    }
+    return nil;
+}
+
+- (NSSet<NSString *> *)robotIdSet {
+    NSMutableSet<NSString *> *ids = [[NSMutableSet alloc] init];
+    for (WFCURobot *robot in [WFCUOrganizationCache sharedCache].orgRobots) {
+        if (robot.robotId.length) {
+            [ids addObject:robot.robotId];
+        }
+    }
+    return ids;
+}
+
+- (NSArray<NSString *> *)selectedRobotIds {
+    NSSet<NSString *> *robotIds = [self robotIdSet];
+    NSMutableArray<NSString *> *selected = [[NSMutableArray alloc] init];
+    for (WFCUSelectModel *model in self.selectedUsers) {
+        NSString *userId = model.userInfo.userId;
+        if (userId.length && [robotIds containsObject:userId] && ![selected containsObject:userId]) {
+            [selected addObject:userId];
+        }
+    }
+    return selected;
+}
+
+- (SelectedStatusType)robotEntryStatus {
+    NSInteger total = [WFCUOrganizationCache sharedCache].orgRobots.count;
+    NSInteger selected = [self selectedRobotIds].count;
+    if (selected <= 0) {
+        return Unchecked;
+    }
+    if (selected >= total) {
+        return Checked;
+    }
+    return Partially_Checked;
+}
+
+- (void)updateRobotEntryStatus {
+    WFCUSelectModel *entry = [[self.sectionDictionary objectForKey:WF_ROBOT_KEYS] firstObject];
+    if (entry) {
+        entry.selectedStatus = [self robotEntryStatus];
+        [self.tableView reloadData];
+    }
+}
+
+- (void)openRobotList {
+    WFCURobotListViewController *vc = [[WFCURobotListViewController alloc] init];
+    vc.selectContact = YES;
+    vc.multiSelect = YES;
+    vc.maxSelectCount = self.maxSelectCount;
+    vc.disableUsers = self.disableUserIds;
+    vc.disableUsersSelected = self.disabledUserNotSelected;
+    vc.initialSelectedUserIds = [self selectedRobotIds];
+    __weak typeof(self) ws = self;
+    vc.selectResult = ^(NSArray<NSString *> *contacts) {
+        [ws updateRobotSelection:contacts];
+    };
+    [self.navigationController pushViewController:vc animated:YES];
+}
+
+- (void)updateRobotSelection:(NSArray<NSString *> *)contacts {
+    NSSet<NSString *> *robotIds = [self robotIdSet];
+    NSSet<NSString *> *newSelected = [NSSet setWithArray:contacts ?: @[]];
+
+    // 1) 机器人列表里被取消勾选的机器人，从已选人员中移除
+    NSMutableIndexSet *removeIndexes = [[NSMutableIndexSet alloc] init];
+    [self.selectedUsers enumerateObjectsUsingBlock:^(WFCUSelectModel * _Nonnull model, NSUInteger idx, BOOL * _Nonnull stop) {
+        NSString *userId = model.userInfo.userId;
+        if (userId.length && [robotIds containsObject:userId] && ![newSelected containsObject:userId]) {
+            [removeIndexes addIndex:idx];
+        }
+    }];
+    [self.selectedUsers removeObjectsAtIndexes:removeIndexes];
+
+    // 2) 新增勾选的机器人
+    for (NSString *robotId in contacts) {
+        BOOL exists = NO;
+        for (WFCUSelectModel *selected in self.selectedUsers) {
+            if ([selected.userInfo.userId isEqualToString:robotId]) {
+                exists = YES;
+                break;
+            }
+        }
+        if (exists) {
+            continue;
+        }
+        if (self.maxSelectCount > 0 && self.selectedUsers.count >= self.maxSelectCount) {
+            [self.view makeToast:WFCString(@"MaxCount")];
+            break;
+        }
+        WFCCUserInfo *userInfo = [[WFCCIMService sharedWFCIMService] getUserInfo:robotId inGroup:self.groupId refresh:NO];
+        if (!userInfo.userId.length) {
+            WFCURobot *robot = [self robotFromCache:robotId];
+            WFCCUserInfo *info = [[WFCCUserInfo alloc] init];
+            info.userId = robotId;
+            info.name = robot.robotName ?: robotId;
+            info.displayName = robot.robotName ?: robotId;
+            info.portrait = robot.portraitUrl;
+            info.type = 1;
+            userInfo = info;
+        }
+        WFCUSelectModel *model = [[WFCUSelectModel alloc] init];
+        model.userInfo = userInfo;
+        model.selectedStatus = Checked;
+        [self.selectedUsers addObject:model];
+    }
+
+    [self.selectedUserCollectionView reloadData];
+    [self updateRobotEntryStatus];
+    [self setDoneButtonStyleAndContent:self.selectedUsers.count > 0];
+}
+
 - (void)mergeOrgAndEmps {
     NSMutableDictionary *dict = [self.sectionDictionary mutableCopy];
     NSMutableArray *array = [self.sectionKeys mutableCopy];
     [dict removeObjectForKey:WF_ORG_KEYS];
     [dict removeObjectForKey:WF_EMP_KEYS];
+    [dict removeObjectForKey:WF_ROBOT_KEYS];
     [array removeObject:WF_ORG_KEYS];
     [array removeObject:WF_EMP_KEYS];
+    [array removeObject:WF_ROBOT_KEYS];
     WFCUOrganizationEx *ex = [self.paths lastObject];
     if(ex.employees.count) {
         NSMutableArray *emps = [[NSMutableArray alloc] init];
@@ -549,8 +683,8 @@ UISearchBarDelegate, WFCUSelectedUserTableViewCellDelegate>
         dict[WF_EMP_KEYS] = emps;
         [array insertObject:WF_EMP_KEYS atIndex:0];
     }
+    NSMutableArray *orgs = [[NSMutableArray alloc] init];
     if(ex.subOrganizations.count) {
-        NSMutableArray *orgs = [[NSMutableArray alloc] init];
         [ex.subOrganizations enumerateObjectsUsingBlock:^(WFCUOrganization * _Nonnull obj, NSUInteger idx, BOOL * _Nonnull stop) {
             WFCUSelectModel *model = [[WFCUSelectModel alloc] init];
             model.organization = obj;
@@ -564,8 +698,25 @@ UISearchBarDelegate, WFCUSelectedUserTableViewCellDelegate>
             
             [orgs addObject:model];
         }];
+    }
+    if(orgs.count) {
         dict[WF_ORG_KEYS] = orgs;
         [array insertObject:WF_ORG_KEYS atIndex:0];
+    }
+    // 机器人与组织架构在 UI 上完全独立：
+    // 只在选人根层级显示单独的「机器人」分组；进入组织内部后不再出现机器人
+    BOOL atOrganizationRoot = self.organizationIds.count == 0;
+    if (atOrganizationRoot && [WFCUOrganizationCache sharedCache].orgRobots.count > 0) {
+        WFCUOrganization *robotOrg = [[WFCUOrganization alloc] init];
+        robotOrg.organizationId = 0;
+        robotOrg.name = WFCString(@"Robot");
+        WFCUSelectModel *robotModel = [[WFCUSelectModel alloc] init];
+        robotModel.organization = robotOrg;
+        robotModel.robotEntry = YES;
+        robotModel.selectedStatus = [self robotEntryStatus];
+        dict[WF_ROBOT_KEYS] = @[robotModel];
+        NSInteger robotIndex = [array containsObject:WF_ORG_KEYS] ? 1 : 0;
+        [array insertObject:WF_ROBOT_KEYS atIndex:robotIndex];
     }
     self.sectionDictionary = dict;
     self.sectionKeys = array;

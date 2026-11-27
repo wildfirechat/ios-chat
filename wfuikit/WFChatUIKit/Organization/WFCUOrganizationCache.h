@@ -15,6 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class WFCUOrgRelationship;
 @class WFCUOrganizationEx;
 @class WFCUEmployeeEx;
+@class WFCURobot;
 
 //根节点更新完成
 extern NSString *kRootOrganizationUpdated;
@@ -30,12 +31,16 @@ extern NSString *kEmployeeUpdated;
 extern NSString *kEmployeeExUpdated;
 //关系信息更新完成
 extern NSString *kOrgRelationUpdated;
+// 组织架构机器人列表更新完成
+extern NSString *kOrgRobotsUpdated;
 
 @interface WFCUOrganizationCache : NSObject
 + (WFCUOrganizationCache *)sharedCache;
 
 @property(nonatomic, strong)NSArray<NSNumber *> *rootOrganizationIds;
 @property(nonatomic, strong)NSArray<NSNumber *> *bottomOrganizationIds;
+/** 组织架构机器人列表（已按公司顺序合并、去掉重复） */
+@property(nonatomic, strong)NSArray<WFCURobot *> *orgRobots;
 
 - (void)loadMyOrganizationInfos;
 - (void)clearCaches;

@@ -153,6 +153,28 @@ static OrgService *sharedSingleton = nil;
     }];
 }
 
+- (void)getCompanyRobots:(NSInteger)companyId
+                  success:(void(^)(NSArray<WFCURobot *> *))successBlock
+                    error:(void(^)(int error_code))errorBlock {
+    [self post:@"/api/company/robots" data:@{@"companyId":@(companyId)} isLogin:NO success:^(NSDictionary *dict) {
+        if([dict[@"code"] intValue] == 0) {
+            NSMutableArray *result = [[NSMutableArray alloc] init];
+            NSArray *arr = dict[@"result"];
+            [arr enumerateObjectsUsingBlock:^(NSDictionary *obj, NSUInteger idx, BOOL * _Nonnull stop) {
+                WFCURobot *robot = [WFCURobot fromDict:obj];
+                if(robot.robotId.length) {
+                    [result addObject:robot];
+                }
+            }];
+            if(successBlock) successBlock(result);
+        } else {
+            if(errorBlock) errorBlock([dict[@"code"] intValue]);
+        }
+    } error:^(NSError * _Nonnull error) {
+        if(errorBlock) errorBlock(-1);
+    }];
+}
+
 - (void)getOrganizationEx:(NSInteger)organizationId
                 success:(void(^)(WFCUOrganizationEx *ex))successBlock
                   error:(void(^)(int error_code))errorBlock {

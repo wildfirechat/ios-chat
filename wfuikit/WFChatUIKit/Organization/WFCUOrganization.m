@@ -45,3 +45,27 @@
     return dict;
 }
 @end
+
+@implementation WFCURobot
++ (WFCURobot *)fromDict:(NSDictionary *)dict {
+    WFCURobot *robot = [[WFCURobot alloc] init];
+    robot.companyId = [dict[@"companyId"] integerValue];
+    robot.robotId = dict[@"robotId"];
+    robot.robotName = dict[@"robotName"] ?: dict[@"robotId"];
+    robot.portraitUrl = dict[@"portraitUrl"];
+    robot.sort = [dict[@"sort"] integerValue];
+    robot.createdAt = [dict[@"createdAt"] longLongValue];
+    return robot;
+}
+
+- (NSDictionary *)toDict {
+    NSMutableDictionary *dict = [[NSMutableDictionary alloc] init];
+    dict[@"companyId"] = @(self.companyId);
+    dict[@"robotId"] = self.robotId ?: @"";
+    dict[@"robotName"] = self.robotName ?: @"";
+    dict[@"portraitUrl"] = self.portraitUrl ?: @"";
+    dict[@"sort"] = @(self.sort);
+    dict[@"createdAt"] = @(self.createdAt);
+    return dict;
+}
+@end
