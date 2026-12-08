@@ -148,8 +148,10 @@
     //多人音视频通话时，是否在显示谁在说话
     [WFCUConfigManager globalManager].displaySpeakingInMultiCall = YES;
     
-    //音视频高级版不需要stun/turn服务，请注释掉下面这行。单人版和多人版需要turn服务，请自己部署然后修改配置文件。
+    //本部署采用「音视频单端口化」：客户端经 TURN(3478) 中继连内网 janus，因此必须配置 TURN 并强制走中继。
     [[WFAVEngineKit sharedEngineKit] addIceServer:ICE_ADDRESS userName:ICE_USERNAME password:ICE_PASSWORD];
+    //强制走 TURN 中继（janus 部署在内网，客户端不直连 janus 的 UDP 端口）
+    [WFAVEngineKit sharedEngineKit].forceRelay = YES;
     
     [[WFAVEngineKit sharedEngineKit] setVideoProfile:kWFAVVideoProfile360P swapWidthHeight:YES];
     [WFAVEngineKit sharedEngineKit].delegate = self;

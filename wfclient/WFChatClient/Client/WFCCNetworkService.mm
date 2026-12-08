@@ -1117,19 +1117,20 @@ static WFCCNetworkService * sharedSingleton = nil;
   //KCP需要专业版IM服务支持，并打开KCP端口。这个函数要在onCreate之前调用，否则会无效.
   //mars::stn::setUseKcp(88, true);
     
-//  //使用websocket，只有2026.9.11之后的服务才可以支持，setUseWebsocket和UseTls都必须onCreate之前调用，否则会无效。
-//  mars::stn::setUseWebsocket(true);
-//  //TLS校验：域名连接使用公签证书走系统信任链；IP直连使用自签名证书，需把证书文件路径传入作为信任锚
-//  //（注意：协议栈要的是文件路径而不是证书内容，路径必须真实存在，传内容会导致进程退出）。
-//  //内置证书由 WFCCCertificateManager 统一遍历加载（bundle 根目录下的 .cer/.crt/.pem/.der）。
-//  WFCCCertificateManager *certificateManager = [WFCCCertificateManager sharedManager];
-//  [certificateManager loadCertificatesFromBundle:[NSBundle mainBundle]];
-//  std::list<std::string> selfSignedCerts;
-//  for (NSString *certPath in certificateManager.certificateFilePaths) {
-//      selfSignedCerts.push_back(certPath.UTF8String);
-//  }
-//  mars::stn::UseTls(false, selfSignedCerts);
-//    
+  //使用websocket，只有2026.9.11之后的服务才可以支持，setUseWebsocket和UseTls都必须onCreate之前调用，否则会无效。
+  //本部署为「全WSS单入口模式」：原生客户端长短连接都走 HTTPS/WSS（对外只有 443），必须打开。
+  mars::stn::setUseWebsocket(true);
+  //TLS校验：本部署使用公网 CA 通配符证书（*.capinfo.com.cn），走系统信任链，无需内置自签名证书。
+  //如需改用自签名/内网 CA 证书，把证书文件放进 App Bundle 根目录（.cer/.crt/.pem/.der），
+  //下面的 WFCCCertificateManager 会自动遍历加载并作为信任锚传入。
+  WFCCCertificateManager *certificateManager = [WFCCCertificateManager sharedManager];
+  [certificateManager loadCertificatesFromBundle:[NSBundle mainBundle]];
+  std::list<std::string> selfSignedCerts;
+  for (NSString *certPath in certificateManager.certificateFilePaths) {
+      selfSignedCerts.push_back(certPath.UTF8String);
+  }
+  mars::stn::UseTls(false, selfSignedCerts);
+    
     
   mars::baseevent::OnCreate();
 }
