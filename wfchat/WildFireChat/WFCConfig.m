@@ -62,6 +62,7 @@ NSString *ARCHIVE_SERVER_BACKUP_ADDRESS = nil;
 // 上线时请一定要切换成你们自己的服务。可以购买腾讯云或者阿里云的轻量服务器，价格很便宜，可以避免影响到您的用户体验。
 // 本环境（AIPLUS POC）为单端口化方案：janus 在内网，客户端经 TURN 中继接入
 NSString *ICE_ADDRESS = @"turn:im-bete-poc.lgdg.cc:3478";
+NSString *ICE_ADDRESS2 = @"turn:im-bete-poc.lgdg.cc:3479";   // 第二台 TURN（LB 入口 3479 → .134）
 NSString *ICE_USERNAME = @"turnuser";
 NSString *ICE_PASSWORD = @"WfPoc#2026Turn";
 
