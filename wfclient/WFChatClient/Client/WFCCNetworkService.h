@@ -607,6 +607,13 @@ typedef NS_ENUM(NSInteger, ConnectedNetworkType) {
 - (void)setHttpUploadPrefixPath:(NSString *)prefixPath;
 
 /**
+ 设置协议栈短连接HTTP请求及非预签名上传请求追加的query参数（如 @"sige=xxx&sige2=yyyy"），传空清除
+
+ @param query query参数字符串
+ */
+- (void)setHttpQueryString:(NSString *)query;
+
+/**
  设置代理，注意只能支持socks5代理，http代理无法支持，只有专业版支持此功能
 
  @param host     代理服务域名，host和ip至少要有一个有效值
